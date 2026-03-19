@@ -13,17 +13,21 @@ import {
   ChevronLeft,
   Check,
   Star,
+  Loader2,
+  AlertCircle,
+  ArrowRight,
+  Trophy,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { topicLibrary, Topic } from "@/data/topics";
+import { checkGrammar, GrammarIssue } from "@/data/grammar";
 
 /* ───── Step definitions ───── */
 const STEPS = [
   { label: "Choose a Topic", icon: BookOpen },
   { label: "Mind Web", icon: Lightbulb },
-  { label: "Word Bank", icon: Sparkles },
   { label: "Write!", icon: PencilLine },
   { label: "Review", icon: ListChecks },
 ];
@@ -35,6 +39,29 @@ const genreColors: Record<string, string> = {
   narrative: "bg-sky-100 text-sky-700 border-sky-200",
   creative: "bg-purple-100 text-purple-700 border-purple-200",
 };
+
+/* ───── AI Review types ───── */
+interface GrammarFix {
+  original: string;
+  corrected: string;
+  explanation: string;
+  explanationKo: string;
+}
+
+interface BetterExpression {
+  original: string;
+  suggestion: string;
+  reason: string;
+  reasonKo: string;
+}
+
+interface AIReview {
+  grammarFixes: GrammarFix[];
+  betterExpressions: BetterExpression[];
+  overallFeedback: string;
+  overallFeedbackKo: string;
+  score: number;
+}
 
 /* ───── Animation variants ───── */
 const fadeSlide = {
@@ -49,12 +76,16 @@ export default function WritingGuidePage() {
   const [mindWebAnswers, setMindWebAnswers] = useState<Record<string, string>>({});
   const [paragraphDrafts, setParagraphDrafts] = useState<Record<string, string>>({});
   const [currentQuestion, setCurrentQuestion] = useState(0);
+  const [aiReview, setAiReview] = useState<AIReview | null>(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [basicReview, setBasicReview] = useState<GrammarIssue[] | null>(null);
 
   /* ── Progress calculation ── */
   const progressPercent = useMemo(() => {
     if (step === 0) return 0;
-    if (step === 4) return 100;
-    return ((step) / 4) * 100;
+    if (step === 3) return 100;
+    return ((step) / 3) * 100;
   }, [step]);
 
   /* ── Helpers ── */
@@ -72,6 +103,43 @@ export default function WritingGuidePage() {
     setMindWebAnswers({});
     setParagraphDrafts({});
     setCurrentQuestion(0);
+    setAiReview(null);
+    setReviewError(null);
+    setBasicReview(null);
+  }
+
+  async function requestAIReview() {
+    if (!selectedTopic) return;
+    setReviewLoading(true);
+    setReviewError(null);
+    try {
+      const essay = selectedTopic.paragraphPlan
+        .map((p) => paragraphDrafts[p.name] ?? "")
+        .join("\n\n");
+      const res = await fetch("/api/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ essay, topic: selectedTopic.title }),
+      });
+      if (!res.ok) throw new Error("Failed to get AI review");
+      const data: AIReview = await res.json();
+      setAiReview(data);
+    } catch {
+      setReviewError("AI 리뷰를 가져오지 못했습니다. 다시 시도해 주세요.");
+    } finally {
+      setReviewLoading(false);
+    }
+  }
+
+  function runBasicReview() {
+    if (!selectedTopic) return;
+    const essay = selectedTopic.paragraphPlan
+      .map((p) => paragraphDrafts[p.name] ?? "")
+      .join("\n\n");
+    const issues = checkGrammar(essay);
+    setBasicReview(issues);
+    setAiReview(null);
+    setReviewError(null);
   }
 
   function handleMindWebAnswer(category: string, value: string) {
@@ -276,8 +344,8 @@ export default function WritingGuidePage() {
                           disabled={!allMindWebDone}
                           className="flex items-center gap-1 px-4 py-2 bg-indigo-500 text-white text-sm font-medium rounded-lg hover:bg-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                         >
-                          Continue to Word Bank
-                          <ChevronRight className="w-4 h-4" />
+                          Start Writing!
+                          <PencilLine className="w-4 h-4" />
                         </button>
                       )}
                     </div>
@@ -312,31 +380,31 @@ export default function WritingGuidePage() {
             </motion.div>
           )}
 
-          {/* ── STEP 2: Word Bank ── */}
+          {/* ── STEP 2: Writing (with Word Bank at top) ── */}
           {step === 2 && selectedTopic && (
             <motion.div key="step2" {...fadeSlide} transition={{ duration: 0.3 }}>
               <div className="text-center mb-8">
-                <h2 className="text-2xl font-bold text-gray-900 mb-2">Word Bank & Phrases</h2>
+                <h2 className="text-2xl font-bold text-gray-900 mb-2">Write Your Essay</h2>
                 <p className="text-gray-500">
-                  Here are some helpful words and phrases to include in your writing!
+                  Use the words and phrases below to help you write!
                 </p>
               </div>
 
-              <div className="grid gap-6 md:grid-cols-2 max-w-3xl mx-auto">
+              {/* Word Bank & Phrases at top */}
+              <div className="grid gap-4 md:grid-cols-2 max-w-3xl mx-auto mb-8">
                 {/* Words */}
                 <Card className="border-2 border-purple-100">
-                  <CardHeader>
+                  <CardHeader className="pb-2">
                     <CardTitle className="text-base flex items-center gap-2">
                       <Sparkles className="w-5 h-5 text-purple-500" />
                       Useful Words
                     </CardTitle>
-                    <CardDescription>Try to use these words in your writing</CardDescription>
                   </CardHeader>
                   <CardContent>
                     <div className="flex flex-wrap gap-2">
                       {selectedTopic.wordBank.map((word) => (
-                        <Badge key={word} variant="secondary" className="text-sm px-3 py-1 bg-purple-50 text-purple-700 border-purple-200">
-                          {word}
+                        <Badge key={word.en} variant="secondary" className="text-sm px-3 py-1 bg-purple-50 text-purple-700 border-purple-200">
+                          {word.en}
                         </Badge>
                       ))}
                     </div>
@@ -345,78 +413,25 @@ export default function WritingGuidePage() {
 
                 {/* Phrases */}
                 <Card className="border-2 border-sky-100">
-                  <CardHeader>
+                  <CardHeader className="pb-2">
                     <CardTitle className="text-base flex items-center gap-2">
-                      <BookOpen className="w-5 h-5 text-sky-500" />
+                      <Star className="w-5 h-5 text-sky-500" />
                       Helpful Phrases
                     </CardTitle>
-                    <CardDescription>These phrases can make your writing stronger</CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <div className="space-y-2">
+                    <div className="flex flex-wrap gap-2">
                       {selectedTopic.phraseBank.map((phrase) => (
-                        <div
-                          key={phrase}
-                          className="flex items-center gap-2 px-3 py-2 bg-sky-50 rounded-lg text-sm text-sky-700 border border-sky-100"
-                        >
-                          <Star className="w-3 h-3 text-sky-400 shrink-0" />
-                          {phrase}
-                        </div>
+                        <Badge key={phrase.en} variant="secondary" className="text-sm px-3 py-1 bg-sky-50 text-sky-700 border-sky-200">
+                          {phrase.en}
+                        </Badge>
                       ))}
                     </div>
                   </CardContent>
                 </Card>
               </div>
 
-              {/* Mind Web Summary */}
-              <Card className="max-w-3xl mx-auto mt-6 border-2 border-green-100">
-                <CardHeader>
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <Lightbulb className="w-5 h-5 text-green-500" />
-                    Your Ideas from the Mind Web
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {selectedTopic.mindWebCategories.map((cat) => (
-                      <div key={cat} className="p-3 bg-green-50 rounded-lg border border-green-100">
-                        <span className="text-xs font-semibold text-green-600">{cat}</span>
-                        <p className="text-sm text-green-800 mt-1">{mindWebAnswers[cat]}</p>
-                      </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-
-              <div className="flex justify-center mt-8 gap-3">
-                <button
-                  onClick={() => setStep(1)}
-                  className="flex items-center gap-1 px-4 py-2 text-sm font-medium text-gray-500 hover:text-indigo-600 border border-gray-200 rounded-lg transition-colors"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  Back to Mind Web
-                </button>
-                <button
-                  onClick={() => setStep(3)}
-                  className="flex items-center gap-1 px-6 py-2 bg-indigo-500 text-white text-sm font-medium rounded-lg hover:bg-indigo-600 transition-colors"
-                >
-                  Start Writing!
-                  <PencilLine className="w-4 h-4" />
-                </button>
-              </div>
-            </motion.div>
-          )}
-
-          {/* ── STEP 3: Writing ── */}
-          {step === 3 && selectedTopic && (
-            <motion.div key="step3" {...fadeSlide} transition={{ duration: 0.3 }}>
-              <div className="text-center mb-8">
-                <h2 className="text-2xl font-bold text-gray-900 mb-2">Write Your Essay</h2>
-                <p className="text-gray-500">
-                  Write one paragraph at a time. Use the sentence starters to help you begin!
-                </p>
-              </div>
-
+              {/* Paragraph Writing */}
               <div className="max-w-3xl mx-auto space-y-6">
                 {selectedTopic.paragraphPlan.map((para, idx) => {
                   const starters = selectedTopic.sentenceStarters[para.name] ?? [];
@@ -478,46 +493,16 @@ export default function WritingGuidePage() {
                 })}
               </div>
 
-              {/* Quick reference sidebar */}
-              <div className="max-w-3xl mx-auto mt-6">
-                <details className="group">
-                  <summary className="cursor-pointer text-sm font-medium text-indigo-600 hover:text-indigo-700 flex items-center gap-1">
-                    <Sparkles className="w-4 h-4" />
-                    Show Word Bank & Mind Web (Quick Reference)
-                  </summary>
-                  <div className="mt-3 grid gap-4 md:grid-cols-2">
-                    <div className="p-4 bg-purple-50 rounded-lg border border-purple-100">
-                      <p className="text-xs font-semibold text-purple-600 mb-2">Words & Phrases</p>
-                      <div className="flex flex-wrap gap-1">
-                        {[...selectedTopic.wordBank, ...selectedTopic.phraseBank].map((w) => (
-                          <span key={w} className="text-xs px-2 py-1 bg-white rounded-full text-purple-600 border border-purple-200">
-                            {w}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="p-4 bg-green-50 rounded-lg border border-green-100">
-                      <p className="text-xs font-semibold text-green-600 mb-2">Your Ideas</p>
-                      {selectedTopic.mindWebCategories.map((cat) => (
-                        <p key={cat} className="text-xs text-green-700 mb-1">
-                          <strong>{cat}:</strong> {mindWebAnswers[cat]}
-                        </p>
-                      ))}
-                    </div>
-                  </div>
-                </details>
-              </div>
-
               <div className="flex justify-center mt-8 gap-3">
                 <button
-                  onClick={() => setStep(2)}
+                  onClick={() => setStep(1)}
                   className="flex items-center gap-1 px-4 py-2 text-sm font-medium text-gray-500 hover:text-indigo-600 border border-gray-200 rounded-lg transition-colors"
                 >
                   <ChevronLeft className="w-4 h-4" />
-                  Back to Word Bank
+                  Back to Mind Web
                 </button>
                 <button
-                  onClick={() => setStep(4)}
+                  onClick={() => setStep(3)}
                   disabled={!allParagraphsDone}
                   className="flex items-center gap-1 px-6 py-2 bg-indigo-500 text-white text-sm font-medium rounded-lg hover:bg-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
@@ -528,9 +513,9 @@ export default function WritingGuidePage() {
             </motion.div>
           )}
 
-          {/* ── STEP 4: Review ── */}
-          {step === 4 && selectedTopic && (
-            <motion.div key="step4" {...fadeSlide} transition={{ duration: 0.3 }}>
+          {/* ── STEP 3: Review ── */}
+          {step === 3 && selectedTopic && (
+            <motion.div key="step3" {...fadeSlide} transition={{ duration: 0.3 }}>
               <div className="text-center mb-8">
                 <div className="inline-flex items-center gap-2 px-4 py-2 bg-green-100 rounded-full text-green-700 text-sm font-medium mb-4">
                   <Check className="w-4 h-4" />
@@ -564,6 +549,256 @@ export default function WritingGuidePage() {
                 </CardContent>
               </Card>
 
+              {/* Review Options */}
+              {!aiReview && !basicReview && !reviewLoading && (
+                <div className="max-w-3xl mx-auto mt-6 grid gap-4 sm:grid-cols-2">
+                  <button
+                    onClick={runBasicReview}
+                    className="flex flex-col items-center gap-2 p-5 bg-white border-2 border-indigo-200 rounded-xl hover:border-indigo-400 hover:shadow-md transition-all group"
+                  >
+                    <ListChecks className="w-7 h-7 text-indigo-500 group-hover:scale-110 transition-transform" />
+                    <span className="text-sm font-semibold text-gray-800">Basic Check</span>
+                    <span className="text-xs text-gray-400">기본 문법 검사 (오프라인)</span>
+                  </button>
+                  <button
+                    onClick={requestAIReview}
+                    className="flex flex-col items-center gap-2 p-5 bg-gradient-to-br from-purple-50 to-indigo-50 border-2 border-purple-200 rounded-xl hover:border-purple-400 hover:shadow-md transition-all group"
+                  >
+                    <Sparkles className="w-7 h-7 text-purple-500 group-hover:scale-110 transition-transform" />
+                    <span className="text-sm font-semibold text-gray-800">AI Writing Coach</span>
+                    <span className="text-xs text-gray-400">AI 문법 교정 + 표현 제안 (API 필요)</span>
+                  </button>
+                </div>
+              )}
+
+              {/* AI Loading */}
+              {reviewLoading && (
+                <Card className="max-w-3xl mx-auto mt-6 border-2 border-purple-100">
+                  <CardContent className="py-12">
+                    <div className="flex flex-col items-center gap-3">
+                      <Loader2 className="w-8 h-8 text-purple-500 animate-spin" />
+                      <p className="text-sm font-medium text-purple-600">AI Writing Coach is reading your essay...</p>
+                      <p className="text-xs text-gray-400">AI 라이팅 코치가 에세이를 읽고 있어요...</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* AI Error */}
+              {reviewError && (
+                <Card className="max-w-3xl mx-auto mt-6 border-2 border-red-100">
+                  <CardContent className="py-6">
+                    <div className="flex items-center gap-3">
+                      <AlertCircle className="w-5 h-5 text-red-500 shrink-0" />
+                      <p className="text-sm text-red-600">{reviewError}</p>
+                      <button
+                        onClick={requestAIReview}
+                        className="ml-auto px-4 py-1.5 text-xs font-medium bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition-colors"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* AI Review Results */}
+              {aiReview && (
+                <div className="max-w-3xl mx-auto mt-6 space-y-6">
+                  {/* Score */}
+                  <Card className="border-2 border-indigo-100">
+                    <CardContent className="py-6">
+                      <div className="flex items-center gap-6">
+                        <div className="relative w-20 h-20 shrink-0">
+                          <svg className="w-20 h-20 -rotate-90" viewBox="0 0 36 36">
+                            <circle cx="18" cy="18" r="15.5" fill="none" stroke="#e5e7eb" strokeWidth="3" />
+                            <circle
+                              cx="18" cy="18" r="15.5" fill="none"
+                              stroke={aiReview.score >= 80 ? "#22c55e" : aiReview.score >= 60 ? "#f59e0b" : "#ef4444"}
+                              strokeWidth="3"
+                              strokeDasharray={`${(aiReview.score / 100) * 97.4} 97.4`}
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                          <div className="absolute inset-0 flex items-center justify-center">
+                            <span className="text-xl font-bold text-gray-800">{aiReview.score}</span>
+                          </div>
+                        </div>
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-1">
+                            <Trophy className="w-5 h-5 text-amber-500" />
+                            <h3 className="font-bold text-gray-900">Your Score</h3>
+                          </div>
+                          <p className="text-sm text-gray-700">{aiReview.overallFeedback}</p>
+                          <p className="text-sm text-gray-500 mt-1">{aiReview.overallFeedbackKo}</p>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Grammar Fixes */}
+                  {aiReview.grammarFixes.length > 0 && (
+                    <Card className="border-2 border-red-100">
+                      <CardHeader>
+                        <CardTitle className="text-base flex items-center gap-2">
+                          <AlertCircle className="w-5 h-5 text-red-500" />
+                          Grammar Corrections
+                          <Badge className="bg-red-100 text-red-700 border-red-200 ml-1">
+                            {aiReview.grammarFixes.length}
+                          </Badge>
+                        </CardTitle>
+                        <CardDescription>Here are some grammar fixes for your essay / 문법 교정 사항이에요</CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="space-y-3">
+                          {aiReview.grammarFixes.map((fix, i) => (
+                            <div key={i} className="p-3 bg-red-50 rounded-lg border border-red-100">
+                              <div className="flex items-center gap-2 mb-2">
+                                <span className="text-sm line-through text-red-400">{fix.original}</span>
+                                <ArrowRight className="w-4 h-4 text-gray-400 shrink-0" />
+                                <span className="text-sm font-semibold text-green-700">{fix.corrected}</span>
+                              </div>
+                              <p className="text-xs text-gray-600">{fix.explanation}</p>
+                              <p className="text-xs text-gray-400">{fix.explanationKo}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  {/* Better Expressions */}
+                  {aiReview.betterExpressions.length > 0 && (
+                    <Card className="border-2 border-purple-100">
+                      <CardHeader>
+                        <CardTitle className="text-base flex items-center gap-2">
+                          <Sparkles className="w-5 h-5 text-purple-500" />
+                          Better Expressions
+                          <Badge className="bg-purple-100 text-purple-700 border-purple-200 ml-1">
+                            {aiReview.betterExpressions.length}
+                          </Badge>
+                        </CardTitle>
+                        <CardDescription>Try these to make your writing even better! / 더 좋은 표현을 써 봐요!</CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="space-y-3">
+                          {aiReview.betterExpressions.map((expr, i) => (
+                            <div key={i} className="p-3 bg-purple-50 rounded-lg border border-purple-100">
+                              <div className="flex items-center gap-2 mb-2">
+                                <span className="text-sm text-gray-500">{expr.original}</span>
+                                <ArrowRight className="w-4 h-4 text-gray-400 shrink-0" />
+                                <span className="text-sm font-semibold text-purple-700">{expr.suggestion}</span>
+                              </div>
+                              <p className="text-xs text-gray-600">{expr.reason}</p>
+                              <p className="text-xs text-gray-400">{expr.reasonKo}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  {/* No issues found */}
+                  {aiReview.grammarFixes.length === 0 && (
+                    <Card className="border-2 border-green-100">
+                      <CardContent className="py-6">
+                        <div className="flex items-center gap-3">
+                          <Check className="w-6 h-6 text-green-500" />
+                          <div>
+                            <p className="text-sm font-medium text-green-700">No grammar mistakes found! Great job!</p>
+                            <p className="text-xs text-green-500">문법 실수가 없어요! 잘했어요!</p>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  {/* Back / Retry buttons */}
+                  <div className="flex justify-center gap-4">
+                    <button
+                      onClick={() => { setAiReview(null); setReviewError(null); }}
+                      className="flex items-center gap-1 text-sm text-gray-400 hover:text-gray-600 transition-colors"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      Other Options
+                    </button>
+                    <button
+                      onClick={requestAIReview}
+                      className="flex items-center gap-1 text-sm text-purple-500 hover:text-purple-700 transition-colors"
+                    >
+                      <RefreshCcw className="w-4 h-4" />
+                      Review Again
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Basic Review Results */}
+              {basicReview && (
+                <div className="max-w-3xl mx-auto mt-6 space-y-6">
+                  {basicReview.length > 0 ? (
+                    <Card className="border-2 border-amber-100">
+                      <CardHeader>
+                        <CardTitle className="text-base flex items-center gap-2">
+                          <AlertCircle className="w-5 h-5 text-amber-500" />
+                          Grammar Check Results
+                          <Badge className="bg-amber-100 text-amber-700 border-amber-200 ml-1">
+                            {basicReview.length}
+                          </Badge>
+                        </CardTitle>
+                        <CardDescription>
+                          Basic grammar issues found / 기본 문법 검사 결과예요
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="space-y-3">
+                          {basicReview.map((issue, i) => (
+                            <div key={i} className="p-3 bg-amber-50 rounded-lg border border-amber-100">
+                              <div className="flex items-center gap-2 mb-2">
+                                <span className="text-sm line-through text-red-400">{issue.original}</span>
+                                <ArrowRight className="w-4 h-4 text-gray-400 shrink-0" />
+                                <span className="text-sm font-semibold text-green-700">{issue.suggestion}</span>
+                              </div>
+                              <p className="text-xs text-gray-600">{issue.rule}</p>
+                              <p className="text-xs text-gray-400">{issue.ruleKo}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ) : (
+                    <Card className="border-2 border-green-100">
+                      <CardContent className="py-6">
+                        <div className="flex items-center gap-3">
+                          <Check className="w-6 h-6 text-green-500" />
+                          <div>
+                            <p className="text-sm font-medium text-green-700">No basic grammar issues found! Great job!</p>
+                            <p className="text-xs text-green-500">기본 문법 문제가 없어요! 잘했어요!</p>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  <div className="flex justify-center gap-4">
+                    <button
+                      onClick={() => setBasicReview(null)}
+                      className="flex items-center gap-1 text-sm text-gray-400 hover:text-gray-600 transition-colors"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      Other Options
+                    </button>
+                    <button
+                      onClick={runBasicReview}
+                      className="flex items-center gap-1 text-sm text-indigo-500 hover:text-indigo-700 transition-colors"
+                    >
+                      <RefreshCcw className="w-4 h-4" />
+                      Check Again
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Checklist */}
               <Card className="max-w-3xl mx-auto mt-6 border-2 border-amber-100">
                 <CardHeader>
@@ -596,7 +831,7 @@ export default function WritingGuidePage() {
 
               <div className="flex justify-center mt-8 gap-3">
                 <button
-                  onClick={() => setStep(3)}
+                  onClick={() => setStep(2)}
                   className="flex items-center gap-1 px-4 py-2 text-sm font-medium text-gray-500 hover:text-indigo-600 border border-gray-200 rounded-lg transition-colors"
                 >
                   <ChevronLeft className="w-4 h-4" />
